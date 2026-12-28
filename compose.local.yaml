@@ -1,0 +1,8 @@
+services:
+  laravel.test:
+    env_file:
+      - ./docker/local-demo.env
+  mysql:
+    # Tenant database management requires root privileges.
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}

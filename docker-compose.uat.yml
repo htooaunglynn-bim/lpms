@@ -1,0 +1,164 @@
+name: bim-lpms-uat
+
+networks:
+  laravel:
+    driver: bridge
+  dokploy-network:
+    external: true
+
+volumes:
+  dbdata:
+  redisdata:
+  lpms_storage:
+  seaweeddata:
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lpms_uat_app
+    restart: unless-stopped
+    expose:
+      - "8080"
+    env_file: .env
+    environment:
+      AUTORUN_ENABLED: "true"
+      AUTORUN_LARAVEL_STORAGE_LINK: "true"
+      # NOTE: AUTORUN_LARAVEL_MIGRATION only runs central migrations
+      # (php artisan migrate). Tenant migrations must be run manually:
+      # docker exec lpms_uat_app php artisan tenants:migrate --force
+      AUTORUN_LARAVEL_MIGRATION: "true"
+      PHP_MEMORY_LIMIT: "256M"
+      PHP_POST_MAX_SIZE: "50M"
+      PHP_UPLOAD_MAX_FILESIZE: "50M"
+      PHP_OPCACHE_ENABLE: "1"
+      PHP_OPCACHE_MEMORY_CONSUMPTION: "128"
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "1"
+    volumes:
+      - lpms_storage:/var/www/html/storage
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/up"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - laravel
+      - dokploy-network
+    labels:
+      - "traefik.enable=true"
+      # Wildcard subdomain routing — Traefik v3 syntax
+      # CloudFront terminates SSL and forwards HTTP with the original Host header.
+      # Traefik only needs to handle HTTP (web entrypoint), no TLS here.
+      - traefik.http.routers.lpms-uat.rule=Host(`uat-lpms.bimats.com`) || Host(`pinlon-uat-lpms.bimats.com`) || Host(`aryu-uat-lpms.bimats.com`)
+      - traefik.http.routers.lpms-uat.entrypoints=web
+      - traefik.http.routers.lpms-uat.service=lpms-uat
+      - traefik.http.services.lpms-uat.loadbalancer.server.port=8080
+
+  horizon:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lpms_uat_horizon
+    restart: unless-stopped
+    command: ["php", "/var/www/html/artisan", "horizon"]
+    stop_signal: SIGTERM
+    env_file: .env
+    volumes:
+      - lpms_storage:/var/www/html/storage
+    depends_on:
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "healthcheck-horizon"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - laravel
+
+  scheduler:
+    init: true
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lpms_uat_scheduler
+    restart: unless-stopped
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    env_file: .env
+    volumes:
+      - lpms_storage:/var/www/html/storage
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - laravel
+
+  db:
+    image: mysql:8.0
+    container_name: lpms_uat_db
+    hostname: db
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./docker/mysql/my.cnf:/etc/mysql/conf.d/my.cnf:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - laravel
+
+  redis:
+    image: redis:7-alpine
+    container_name: lpms_uat_redis
+    hostname: redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - laravel
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest   # pin to a specific tag
+    container_name: lpms_uat_seaweedfs
+    hostname: seaweedfs
+    restart: unless-stopped
+    environment:
+      S3_ACCESS_KEY: ${SEAWEEDFS_ACCESS_KEY}
+      S3_SECRET_KEY: ${SEAWEEDFS_SECRET_KEY}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mkdir -p /etc/seaweedfs
+        echo "{\"identities\":[{\"name\":\"laravel\",\"credentials\":[{\"accessKey\":\"$$S3_ACCESS_KEY\",\"secretKey\":\"$$S3_SECRET_KEY\"}],\"actions\":[\"Admin\",\"Read\",\"Write\",\"List\",\"Tagging\"]}]}" > /etc/seaweedfs/s3.json
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - seaweeddata:/data
+    networks:
+      - laravel
