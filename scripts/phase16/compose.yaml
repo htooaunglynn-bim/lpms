@@ -1,0 +1,58 @@
+x-runtime: &runtime
+  image: pinlon-php-browser:8.4
+  pull_policy: never
+  working_dir: /qa/source
+  env_file: ${QA_RUN_DIR:?}/runtime.env
+  volumes:
+    - ${QA_RUN_DIR:?}/source:/qa/source:ro
+    - ${QA_RUN_DIR:?}/results:/qa/results
+    - storage:/qa/storage
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  http:
+    <<: *runtime
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        php -d variables_order=EGPCS -S 127.0.0.1:8081 -t public phase16/http-router.php &
+        exec php -d variables_order=EGPCS -S 127.0.0.1:8080 -t public phase16/http-router.php
+  worker:
+    <<: *runtime
+    entrypoint: [php, -d, variables_order=EGPCS, artisan, queue:work, redis, --sleep=1, --timeout=90]
+    profiles: [execution]
+  mysql:
+    image: mysql:8.4
+    pull_policy: never
+    env_file: ${QA_RUN_DIR:?}/mysql.env
+    volumes:
+      - mysql:/var/lib/mysql
+      - ${QA_RUN_DIR:?}/grants.sql:/docker-entrypoint-initdb.d/grants.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null']
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  redis:
+    image: redis:alpine
+    pull_policy: never
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+networks:
+  default:
+    internal: true
+
+volumes:
+  mysql:
+  redis:
+  storage:
