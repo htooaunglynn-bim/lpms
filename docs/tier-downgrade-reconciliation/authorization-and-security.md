@@ -1,0 +1,9 @@
+# Authorization and security
+
+The operation UUID is a random correlation identifier. The existing Central host, Sanctum ability, route grants, current tenant context and provisioned tenant checks remain in force. Reads require tier view even for the creator. Policy review and execution require tier update. Vue also requires tenant view. Other authorized operators can inspect a receipt but cannot execute another actor’s UUID. Missing and foreign references have the same lookup result. Reasons and actor identifiers do not appear in summaries.
+
+TierActivationAccess uses CentralAdminSecurity to lock and reload the actor and current token, confirm the update grant, and hold an active tenant row while entering the tenant database. The CLI checks its environment, domain, private token, current grant and trimmed reason before using the same access service. Normal policy eligibility and pending re-tier checks remain inside the business transaction. Authorization proof is evaluated for the request. There is no cross-database transaction or guarantee against administrative changes made outside the normal lock protocol.
+
+Reconciliation requires current super-administrator authority in addition to update. This is a conservative implementation choice using existing permissions. No operator chooses an outcome or waives an evidence conflict. No existing independent approval flow for this deterministic fence was found in the tier workflow. Existing elevated, financial and destructive approval requirements remain unchanged. Introducing discretionary overrides or an independent adjudication workflow would require separate owner approval.
+
+Check bearer loss, role revocation, lifecycle changes, foreign UUIDs and notification failure before rollout. Restrict database and log access. Route failures never authorize retry. Do not include request bodies, raw fingerprints, customer evidence or tokens in diagnostics or support tickets.

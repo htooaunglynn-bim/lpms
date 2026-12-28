@@ -1,0 +1,21 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    paths:
+        - app/
+
+    # Start at level 5, increase over time as codebase matures
+    # Level 5: return types, parameter types, basic dead code
+    # Level 6: adds missing typehints checking
+    # Level 8: no mixed types allowed (strictest)
+    level: 5
+
+    ignoreErrors:
+        # Tenancy dynamic methods - add specific ignores as needed
+        # - '#Call to an undefined method [a-zA-Z\\]+::tenant\(\)#'
+
+    excludePaths:
+        - vendor/
+        - storage/
+        - bootstrap/cache/

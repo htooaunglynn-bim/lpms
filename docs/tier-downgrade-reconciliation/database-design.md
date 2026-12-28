@@ -1,0 +1,7 @@
+# Tenant storage
+
+The additive tenant migration 2026_12_23_000001_create_tier_activations installs tier_activation_guard (one seeded row, ID 1 and monotonically increasing generation) and tier_activations (UUID primary key, tenant, actor UUID, intent digest, expected version, preview expiry, generation, notification choice, state, nullable unique slot, previous-state resolution fields, result, failure category and timestamps). State and update time are indexed. A non-null slot is always 1. Other rows have NULL and do not compete. Each tenant uses its own database. Tenant and actor are external identifiers, without cross-database foreign keys.
+
+The operation UUID correlates the journal, existing Central audit metadata and operation_effect_receipts.operation_uuid. The fixed effect key tier_policy_activation identifies the operation type. The existing unique operation/effect index protects the committed effect. Evidence contains previous and resulting versions, changed and effective notification intent. The journal supplies completion time and resolving actor, reason and prior state. Matching settings alone are never consulted for resolution.
+
+No customer list, original request, bearer or raw fingerprint is copied into the journal or effect receipt. The existing version table retains its established preview and reason fields. The versions API strips the preview. Tenant journal reasons are restricted audit evidence and excluded from public summaries. Storage is additive and existing UUIDs stay unchanged.
